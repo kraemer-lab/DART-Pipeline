@@ -373,12 +373,13 @@ def admin_region():
     region.name = "HCM"
     region.iso3 = "VNM"
     region.admin = 1
+    region.pk = "GID_1"
     region.__str__.return_value = "HCM-1"
     region.read.return_value = gpd.GeoDataFrame(
         {"GID_1": ["A", "B"]},
         geometry=[box(0, 0, 2, 4), box(2, 0, 4, 4)],
         crs="EPSG:4326",
-    ).set_index("GID_1")
+    )
     return region
 
 
@@ -481,6 +482,20 @@ def test_worldpop_pop_count_logs_year(
         ),
         "Processing worldpop.pop_count for HCM-1, year 2019",
     ]
+
+
+def test_worldpop_pop_count_process_region_codes(admin_region):
+    population = xr.DataArray(
+        np.ones((4, 4), dtype="float32"),
+        coords={"latitude": [3.5, 2.5, 1.5, 0.5], "longitude": [0.5, 1.5, 2.5, 3.5]},
+        dims=("latitude", "longitude"),
+        name="band_data",
+    )
+    with patch("dart_pipeline.metrics.worldpop.get_worldpop", return_value=population):
+        da = worldpop_pop_count_process(admin_region, "2019")
+    # regions are labelled by the region's pk, not by row number
+    assert list(da.region.values) == ["A", "B"]
+    assert da.sel(region="B").item() == 8
 
 
 def test_worldpop_age_sex_structure_netcdf(

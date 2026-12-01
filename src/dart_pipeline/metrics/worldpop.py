@@ -31,7 +31,7 @@ from ..metrics import (
     register_process,
 )
 from ..paths import get_path
-from ..util import download_file
+from ..util import download_file, recode_region
 
 logger = logging.getLogger(__name__)
 
@@ -262,7 +262,7 @@ def worldpop_pop_count_process(
         .value.rename("pop")
         .astype("float32")
     )
-    da = xr.DataArray(series)
+    da = recode_region(xr.DataArray(series), region)
     da.attrs.update(
         {
             "long_name": "Worldpop population count",
@@ -582,7 +582,7 @@ def worldpop_age_sex_structure_process(
         by_sex.append(xr.concat(by_age, dim="age"))
 
     da = (
-        xr.concat(by_sex, dim="sex")
+        recode_region(xr.concat(by_sex, dim="sex"), region)
         .assign_coords(
             sex=[WORLDPOP_SEXES[s] for s in sexes],
             age=ages,
