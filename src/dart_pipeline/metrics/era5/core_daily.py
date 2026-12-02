@@ -200,7 +200,7 @@ def era5_process_core_daily(
     # the daily accumulated dataset unaltered.
     # Note that tp_corrected for a year will require the corresponding files
     # for previous and succeeding years depending on shift_hours
-    accum = add_bias_corrected_tp(daily_agg.accum, region.name, year)
+    accum = add_bias_corrected_tp(daily_agg.accum, region, year)
     is_bias_corrected: bool = "tp_bc" in accum.variables
     if is_bias_corrected:
         accum["hb_bc"] = accum.tp_bc + accum.e

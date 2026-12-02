@@ -191,11 +191,19 @@ def missing_tp_corrected_files(region_name: str, years: set[int]) -> list[Path]:
     return out
 
 
-def add_bias_corrected_tp(accum: xr.Dataset, region_name: str, year: int) -> xr.Dataset:
+def add_bias_corrected_tp(
+    accum: xr.Dataset, region: ZonedBaseRegion, year: int
+) -> xr.Dataset:
+    """Adds bias corrected precipitation as ``tp_bc``, if the file exists
+
+    tp_corrected files are stored by ISO3 code, like the ERA5 source data,
+    so a subregion such as HCM uses the VNM file.
+    """
+    path = tp_corrected_path(region.iso3, year)  # type: ignore
     try:
-        tp_corrected = xr.open_dataarray(tp_corrected_path(region_name, year))
+        tp_corrected = xr.open_dataarray(path)
     except FileNotFoundError:
-        logger.info(f"No tp_corrected file found for {region_name}-{year}")
+        logger.info(f"No tp_corrected file found for {region.name}-{year}: {path}")
         return accum
     accum["tp_bc"] = tp_corrected
     return accum

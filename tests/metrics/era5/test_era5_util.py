@@ -2,12 +2,16 @@
 
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import numpy.testing as npt
 import pytest
+import xarray as xr
 
 from dart_pipeline.metrics.era5.util import (
+    add_bias_corrected_tp,
     balance_weekly_dataarray,
     get_date_range_for_years,
     precipitation_weekly_dataset,
@@ -61,3 +65,22 @@ def test_get_date_range_for_years_aligned_weeks(window, expected):
         expected,
         date(2021, 1, 3),
     )
+
+
+@patch("dart_pipeline.metrics.era5.util.get_path")
+def test_add_bias_corrected_tp_subregion_uses_iso3(mock_get_path, tmp_path):
+    mock_get_path.side_effect = lambda *parts: tmp_path.joinpath(*parts)
+    subregion = SimpleNamespace(name="HCM", iso3="VNM")
+    coords = {"valid_time": [np.datetime64("2020-01-01")], "latitude": [10.5]}
+    accum = xr.Dataset({"tp": (("valid_time", "latitude"), [[1.0]])}, coords=coords)
+
+    # Not found: dataset returned unaltered
+    assert "tp_bc" not in add_bias_corrected_tp(accum.copy(), subregion, 2020)  # type: ignore
+
+    # tp_corrected files are stored by ISO3, not by subregion name
+    folder = tmp_path / "sources" / "VNM" / "era5"
+    folder.mkdir(parents=True)
+    tp_bc = xr.DataArray([[2.0]], coords=coords, dims=("valid_time", "latitude"))
+    tp_bc.to_netcdf(folder / "VNM-2020-era5.accum.tp_corrected.nc")
+    ds = add_bias_corrected_tp(accum.copy(), subregion, 2020)  # type: ignore
+    assert ds.tp_bc.item() == 2.0
