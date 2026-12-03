@@ -20,6 +20,10 @@ END_YEAR=2020
 INDEX_START_YEAR="$START_YEAR"
 INDEX_END_YEAR="$END_YEAR"
 
+# Set OVERWRITE=1 to recompute outputs that already exist. Otherwise existing
+# gamma parameters, SPI/SPEI and yearly core metric files are reused
+OVERWRITE=0
+
 # Set BC_ENABLE=0 (anything other than 1) to turn off bias correction
 BC_ENABLE=1
 
