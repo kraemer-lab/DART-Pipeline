@@ -12,7 +12,6 @@ from geoglue.resample import resampled_dataset
 from geoglue.util import set_lonlat_attrs
 
 from ...metrics import get_gamma_params, register_process, zonal_stats_xarray
-from ...metrics.worldpop import get_worldpop
 from ...paths import get_path
 from . import get_dataset_pool
 from .util import (
@@ -24,6 +23,7 @@ from .util import (
     parse_year_range,
     precipitation_weekly_dataset,
 )
+from .weights import WeightsSpec, as_weights_spec
 
 logger = logging.getLogger(__name__)
 
@@ -105,8 +105,10 @@ def process_spi(
     region: AdministrativeLevel,
     date: str,
     gamma_yrange: tuple[int, int] | None = None,
+    weights: WeightsSpec | None = None,
 ) -> xr.DataArray:
     year = int(date)
+    weights = as_weights_spec(weights)
     pool = get_dataset_pool(region)
 
     gamma_params = get_gamma_params(region, "spi", gamma_yrange)
@@ -134,14 +136,14 @@ def process_spi(
     )
     spi.to_netcdf(spi_path)
 
-    population = get_worldpop(region, year, nodata_impute=0)
-    with resampled_dataset("remapdis", spi_path, population) as resampled_ds:
+    weights_raster = weights.raster(region, year)
+    with resampled_dataset("remapdis", spi_path, weights_raster) as resampled_ds:
         return zonal_stats_xarray(
             "era5.spi.weekly_sum",
             resampled_ds.spi,
             region,
             operation="area_weighted_sum",
-            weights=population,
+            weights=weights_raster,
         )
 
 
@@ -150,8 +152,10 @@ def process_spi_corrected(
     region: AdministrativeLevel,
     date: str,
     gamma_yrange: tuple[int, int] | None = None,
+    weights: WeightsSpec | None = None,
 ) -> xr.DataArray:
     year = int(date)
+    weights = as_weights_spec(weights)
 
     gamma_params = get_gamma_params(region, "spi_corrected", gamma_yrange)
     re_matches = re.match(r".*window=(\d+)", gamma_params.attrs["DART_history"])
@@ -183,12 +187,14 @@ def process_spi_corrected(
     )
     spi_corrected.to_netcdf(spi_corrected_path)
 
-    population = get_worldpop(region, year, nodata_impute=0)
-    with resampled_dataset("remapdis", spi_corrected_path, population) as resampled_ds:
+    weights_raster = weights.raster(region, year)
+    with resampled_dataset(
+        "remapdis", spi_corrected_path, weights_raster
+    ) as resampled_ds:
         return zonal_stats_xarray(
             "era5.spi_corrected.weekly_sum",
             resampled_ds.spi_bc,
             region,
             operation="area_weighted_sum",
-            weights=population,
+            weights=weights_raster,
         )

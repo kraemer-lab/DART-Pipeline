@@ -11,7 +11,6 @@ from geoglue.resample import resampled_dataset
 from geoglue.util import find_unique_time_coord, set_lonlat_attrs
 
 from ...metrics import get_gamma_params, register_process, zonal_stats_xarray
-from ...metrics.worldpop import get_worldpop
 from ...paths import get_path
 from .util import (
     assert_data_available_for_weekly_reduce,
@@ -21,6 +20,7 @@ from .util import (
     norminv,
     parse_year_range,
 )
+from .weights import WeightsSpec, as_weights_spec
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,7 @@ def process_spei(
     date: str,
     bias_correct: bool = False,
     gamma_yrange: tuple[int, int] | None = None,
+    weights: WeightsSpec | None = None,
 ) -> xr.DataArray:
     """Determines SPEI for a particular year
 
@@ -95,6 +96,9 @@ def process_spei(
     gamma_yrange : tuple[int, int] | None
         Year range of the gamma parameters to use. If not specified, the first
         matching gamma parameters file is used
+    weights : WeightsSpec | None
+        Raster used to weight zonal aggregation, default is WorldPop
+        population count
 
     Returns
     -------
@@ -102,6 +106,7 @@ def process_spei(
         Zonal aggregated SPEI
     """
     year = int(date)
+    weights = as_weights_spec(weights)
     index = "spei_corrected" if bias_correct else "spei"
     gamma_params = get_gamma_params(region, index, gamma_yrange)
     re_matches = re.match(r".*window=(\d+)", gamma_params.attrs["DART_history"])
@@ -136,14 +141,14 @@ def process_spei(
     )
     spei.to_netcdf(spei_path)
 
-    population = get_worldpop(region, year, nodata_impute=0)
-    with resampled_dataset("remapdis", spei_path, population) as resampled_ds:
+    weights_raster = weights.raster(region, year)
+    with resampled_dataset("remapdis", spei_path, weights_raster) as resampled_ds:
         return zonal_stats_xarray(
             f"era5.{spei_name}.weekly_sum",
             resampled_ds.spei_bc if bias_correct else resampled_ds.spei,
             region,
             operation="area_weighted_sum",
-            weights=population,
+            weights=weights_raster,
         )
 
 
@@ -168,9 +173,12 @@ def process_spei_uncorrected(
     region: AdministrativeLevel,
     date: str,
     gamma_yrange: tuple[int, int] | None = None,
+    weights: WeightsSpec | None = None,
 ) -> xr.DataArray:
     "Processes SPEI with uncorrected precipitation"
-    return process_spei(region, date, bias_correct=False, gamma_yrange=gamma_yrange)
+    return process_spei(
+        region, date, bias_correct=False, gamma_yrange=gamma_yrange, weights=weights
+    )
 
 
 @register_process("era5.spei_corrected")
@@ -178,6 +186,9 @@ def process_spei_corrected(
     region: AdministrativeLevel,
     date: str,
     gamma_yrange: tuple[int, int] | None = None,
+    weights: WeightsSpec | None = None,
 ) -> xr.DataArray:
     "Processes SPEI with uncorrected precipitation"
-    return process_spei(region, date, bias_correct=True, gamma_yrange=gamma_yrange)
+    return process_spei(
+        region, date, bias_correct=True, gamma_yrange=gamma_yrange, weights=weights
+    )

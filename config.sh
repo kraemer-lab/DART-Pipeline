@@ -20,6 +20,19 @@ END_YEAR=2020
 INDEX_START_YEAR="$START_YEAR"
 INDEX_END_YEAR="$END_YEAR"
 
+# Raster used to resample ERA5 data and weight its aggregation to regions
+# - pop_count: WorldPop population count (default)
+# - age_sex: sum of WorldPop age and sex structures, only for 2015-2030.
+#   Select with WEIGHTS_SEX (f,m by default, or f, m, or t for both) and
+#   WEIGHTS_AGE (all ages by default, or e.g. 0-14 or 0-4,65+)
+# - path to a raster file. Use single quotes so that $year, $iso3 and
+#   $iso3_lower are replaced by dart-pipeline, e.g. '/data/pop_$year.tif'
+# Outputs for weights other than pop_count are written to a subfolder of
+# output/ISO3/era5 named after the weights, e.g. age_sex_t_0-14
+WEIGHTS=pop_count
+# WEIGHTS_SEX=t
+# WEIGHTS_AGE=0-14
+
 # Set OVERWRITE=1 to recompute outputs that already exist. Otherwise existing
 # gamma parameters, SPI/SPEI and yearly core metric files are reused
 OVERWRITE=0

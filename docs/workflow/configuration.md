@@ -43,6 +43,35 @@ INDEX_END_YEAR
 : End year for SPI and SPEI gamma parameter estimation.
   Defaults to `END_YEAR`.
 
+WEIGHTS
+: Raster that weather data is resampled to and that weights its aggregation
+  to administrative regions. Passed to `dart-pipeline process era5` as
+  `weights=`.
+  **Options**:
+  - `pop_count`: WorldPop population count
+  - `age_sex`: sum of [WorldPop age and sex structures](https://hub.worldpop.org/geodata/listing?id=139),
+    selected with `WEIGHTS_SEX` and `WEIGHTS_AGE`. Only available for 2015-2030
+  - path to a raster file. The path can contain `$year`, `$iso3` and
+    `$iso3_lower`, which are replaced for each year. Use single quotes, e.g.
+    `WEIGHTS='/data/pop_$year.tif'`
+
+  **Default**: `pop_count`
+  Note: outputs for weights other than `pop_count` are written to a subfolder
+  of `output/ISO3/era5` named after the weights, such as `age_sex_t_0-14`, so
+  that they do not replace outputs made with other weights.
+
+WEIGHTS_SEX
+: Only for `WEIGHTS=age_sex`. Sexes to include: `f,m` (female and male), `f`,
+  `m`, or `t` (both, a separate WorldPop raster). `t` cannot be combined with
+  `f` or `m`.
+  **Default**: `f,m`
+
+WEIGHTS_AGE
+: Only for `WEIGHTS=age_sex`. Comma separated ages or age ranges, such as
+  `0-14` or `0-4,65+`. WorldPop age groups are <1, 1-4, 5-9, ..., 85-89 and
+  90+, so a range is widened to whole age groups: `0-5` selects ages 0-9.
+  **Default**: all ages
+
 BC_ENABLE
 : Enables or disables bias correction.
   **Values**: `1` (enabled), anything else disables it.

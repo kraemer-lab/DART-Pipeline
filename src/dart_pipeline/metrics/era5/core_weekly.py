@@ -13,10 +13,10 @@ from geoglue.util import get_first_monday, get_last_sunday
 from geoglue.zonalstats import zonalstats
 
 from ...metrics import CFAttributes, register_process
-from ...metrics.worldpop import get_worldpop
 from ...paths import get_path
 from .list_metrics import METRICS
 from .util import get_dataset_pool, relative_humidity, specific_humidity
+from .weights import DEFAULT_WEIGHTS, WeightsSpec, as_weights_spec
 
 logger = logging.getLogger(__name__)
 
@@ -111,16 +111,25 @@ def get_weekly_tp_corrected(region: str, year: int, is_partial: bool) -> xr.Data
 
 
 # TODO: add cfattrs
-def zonal_stats(var: str, ds: xr.Dataset, region: AdministrativeLevel) -> xr.DataArray:
+def zonal_stats(
+    var: str,
+    ds: xr.Dataset,
+    region: AdministrativeLevel,
+    weights: WeightsSpec = DEFAULT_WEIGHTS,
+) -> xr.DataArray:
     geom = region.read()
     year = pd.to_datetime(ds.valid_time.min().values).year
-    weights = get_worldpop(region, year, nodata_impute=0)
+    weights_raster = weights.raster(region, year)
     operation = (
         "area_weighted_sum"
         if var in ["tp", "tp_bc", "hb", "hb_bc"]
         else "weighted_mean(coverage_weight=area_spherical_km2)"
     )
-    da = zonalstats(ds[var], geom, operation, weights).astype("float32").rename(var)
+    da = (
+        zonalstats(ds[var], geom, operation, weights_raster)
+        .astype("float32")
+        .rename(var)
+    )
 
     for dt_name in ("date", "valid_time"):
         if (dt_name in da.dims) or (dt_name in da.coords):
@@ -222,7 +231,9 @@ def prepare_weekly_data(region: AdministrativeLevel, year: int) -> xr.Dataset:
 
 
 @register_process("era5.core_weekly")
-def era5_process_core_weekly(region: AdministrativeLevel, date: str) -> xr.Dataset:
+def era5_process_core_weekly(
+    region: AdministrativeLevel, date: str, weights: WeightsSpec | None = None
+) -> xr.Dataset:
     """Processes ERA5 data for a particular year, weekly timesteps
 
     Parameters
@@ -231,6 +242,9 @@ def era5_process_core_weekly(region: AdministrativeLevel, date: str) -> xr.Datas
         Administrative level to process
     date : str
         Year for which to process ERA5 data
+    weights : WeightsSpec | None
+        Raster used to weight zonal aggregation, default is WorldPop
+        population count
 
     Returns
     -------
@@ -238,8 +252,9 @@ def era5_process_core_weekly(region: AdministrativeLevel, date: str) -> xr.Datas
     """
     year = int(date)
     logger.info(f"Processing {region.name}-{region.admin}-{year}-era5.core [weekly]")
+    weights = as_weights_spec(weights)
     ds = prepare_weekly_data(region, year)
-    weights = get_worldpop(region, year, nodata_impute=0)
+    weights_raster = weights.raster(region, year)
     fmt_region = f"{region.name} {region.pk} {region.tz}"
     instant_vars = [
         "mn2t24",
@@ -256,29 +271,44 @@ def era5_process_core_weekly(region: AdministrativeLevel, date: str) -> xr.Datas
     if "tp_bc" in ds.data_vars:
         accum_vars += ["tp_bc", "hb_bc"]
     logger.info("Resampling instant variables using CDO remapbil")
-    with resampled_dataset("remapbil", ds[instant_vars], weights) as resampled_instant:
+    with resampled_dataset(
+        "remapbil", ds[instant_vars], weights_raster
+    ) as resampled_instant:
         logger.info("Starting zonal statistics for instant variables %s", instant_vars)
         with ProcessPoolExecutor() as executor:
             instant_stats = xr.merge(
                 executor.map(
-                    functools.partial(zonal_stats, ds=resampled_instant, region=region),
+                    functools.partial(
+                        zonal_stats,
+                        ds=resampled_instant,
+                        region=region,
+                        weights=weights,
+                    ),
                     instant_vars,
                 )
             )
 
     logger.info("Resampling accum variables using CDO remapdis")
-    with resampled_dataset("remapdis", ds[accum_vars], weights) as resampled_accum:
+    with resampled_dataset(
+        "remapdis", ds[accum_vars], weights_raster
+    ) as resampled_accum:
         logger.info("Starting zonal statistics for accum variables: %s", accum_vars)
         with ProcessPoolExecutor() as executor:
             accum_stats = xr.merge(
                 executor.map(
-                    functools.partial(zonal_stats, ds=resampled_accum, region=region),
+                    functools.partial(
+                        zonal_stats,
+                        ds=resampled_accum,
+                        region=region,
+                        weights=weights,
+                    ),
                     accum_vars,
                 )
             )
 
     ds = xr.merge([instant_stats, accum_stats])
     ds.attrs = {}
-    ds.attrs["DART_population"] = str(weights)
+    ds.attrs["DART_population"] = str(weights_raster)
+    ds.attrs["DART_weights"] = weights.description
     ds.attrs["DART_region"] = fmt_region
     return ds
